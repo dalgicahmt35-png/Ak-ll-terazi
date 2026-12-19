@@ -271,4 +271,69 @@ class MainActivity : Activity(), SensorEventListener {
         if (::diagram.isInitialized) diagram.invalidate()
     }
 
+    private fun readCm(edit: EditText, fallback: Double): Double =
+        edit.text.toString().trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 } ?: fallback
 
+    private inner class PlanView : View(this@MainActivity) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            p.color = Color.rgb(7, 27, 54)
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(16).toFloat(), dp(16).toFloat(), p)
+            p.color = blue
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = dp(1).toFloat()
+            val left = w * .13f
+            val right = w * .87f
+            val top = h * .20f
+            val bottom = h * .79f
+            canvas.drawRoundRect(RectF(left, top, right, bottom), dp(12).toFloat(), dp(12).toFloat(), p)
+            p.style = Paint.Style.FILL
+            p.color = Color.rgb(36, 67, 102)
+            canvas.drawRoundRect(RectF(left + dp(5), top + dp(5), right - dp(5), bottom - dp(5)), dp(10).toFloat(), dp(10).toFloat(), p)
+
+            val labels = listOf("Sol Arka", "Sağ Arka", "Sol Ön", "Sağ Ön")
+            val points = listOf(left to top, right to top, left to bottom, right to bottom)
+            val colors = listOf(green, Color.rgb(255,190,25), blue, Color.rgb(190,90,255))
+            p.textSize = dp(12).toFloat()
+            p.typeface = Typeface.DEFAULT_BOLD
+            points.forEachIndexed { i, pt ->
+                p.color = colors[i]
+                canvas.drawCircle(pt.first, pt.second, dp(7).toFloat(), p)
+                p.color = white
+                p.textAlign = if (i % 2 == 0) Paint.Align.LEFT else Paint.Align.RIGHT
+                val x = if (i % 2 == 0) pt.first - dp(2) else pt.first + dp(2)
+                val y = if (i < 2) pt.second - dp(12) else pt.second + dp(24)
+                canvas.drawText(labels[i], x, y, p)
+                p.textSize = dp(11).toFloat()
+                canvas.drawText(String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[i]), x, y + dp(15), p)
+                p.textSize = dp(12).toFloat()
+            }
+            val phoneW = w * .25f
+            val phone = RectF(w/2 - phoneW/2, top - dp(10), w/2 + phoneW/2, top + dp(18))
+            p.color = Color.rgb(125, 157, 195)
+            canvas.drawRoundRect(phone, dp(7).toFloat(), dp(7).toFloat(), p)
+            p.color = navy
+            canvas.drawRoundRect(RectF(phone.left + dp(4), phone.top + dp(4), phone.right - dp(4), phone.bottom - dp(4)), dp(4).toFloat(), dp(4).toFloat(), p)
+            p.color = blue
+            p.strokeWidth = dp(2).toFloat()
+            p.style = Paint.Style.STROKE
+            canvas.drawLine(w/2, phone.bottom + dp(4), w/2, bottom - dp(4), p)
+            p.style = Paint.Style.FILL
+            p.color = white
+            p.textAlign = Paint.Align.CENTER
+            p.textSize = dp(11).toFloat()
+            canvas.drawText("TELEFON • ARKA ORTA", w/2, top - dp(23).toFloat(), p)
+            canvas.drawText("ÖN TARAF", w/2, h - dp(12).toFloat(), p)
+            p.color = muted
+            p.textSize = dp(10).toFloat()
+            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(widthInput, 100.0)), w/2, top + dp(39), p)
+            canvas.save()
+            canvas.rotate(90f, right + dp(18).toFloat(), (top + bottom)/2)
+            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(depthInput, 40.0)), right + dp(18).toFloat(), (top + bottom)/2, p)
+            canvas.restore()
+        }
+    }
+}
