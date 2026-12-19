@@ -226,7 +226,10 @@ class MainActivity : Activity(), SensorEventListener {
         }
         angleAcross = filteredX
         angleFrontBack = filteredY
-        statusText.text = "Otomatik seviye referansı aktif • Hesaplamak için butona basın."    private fun calculate() {
+        statusText.text = "Otomatik seviye referansı aktif • Hesaplamak için butona basın."
+    }
+
+    private fun calculate() {
         if (!::widthInput.isInitialized || !hasSensorSample) {
             if (::statusText.isInitialized) statusText.text = "Sensör verisi bekleniyor. Telefonu sabit tutun."
             return
