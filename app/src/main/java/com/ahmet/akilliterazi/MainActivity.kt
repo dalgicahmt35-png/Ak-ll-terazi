@@ -212,7 +212,8 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type != accelerometer?.type) return
-        val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+        val sample = event ?: return
+        val x = sample.values[0]; val y = sample.values[1]; val z = sample.values[2]
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
         if (sqrt((x*x + y*y + z*z).toDouble()) < 1.0) return
         sensorWindow.addLast(floatArrayOf(x, y, z))
