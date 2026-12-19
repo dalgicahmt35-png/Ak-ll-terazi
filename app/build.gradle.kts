@@ -1,0 +1,17 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.ahmet.akilliterazi"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.ahmet.akilliterazi"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+}
