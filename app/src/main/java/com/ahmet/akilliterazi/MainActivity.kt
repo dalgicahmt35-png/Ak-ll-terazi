@@ -37,9 +37,11 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var diagram: PlanView
     private var angleAcross = 0.0
     private var angleFrontBack = 0.0
-    private var calibratedX = 0.0
-    private var calibratedY = 0.0
-    private var calibrated = false
+    private var filteredX = 0.0
+    private var filteredY = 0.0
+    private var hasSensorSample = false
+    private var measuredAcross = 0.0
+    private var measuredFrontBack = 0.0
     private var cornerValues = listOf(0.0, 0.0, 0.0, 0.0)
 
     private val navy = Color.rgb(5, 17, 38)
@@ -121,9 +123,9 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(4, 65, 48))
             addView(text("✓  CİHAZ HAZIR", 16f, green, true))
-            angleText = text("Eğim: 0,00°", 15f, white, true)
+            angleText = text("Ölçüm bekleniyor", 15f, white, true)
             addView(angleText)
-            statusText = text("Telefonu arka kenarın ortasına yerleştirin.", 12f, muted)
+            statusText = text("Otomatik yerçekimi referansı aktif. Telefonu arka kenarın ortasına yerleştirin.", 12f, muted)
             addView(statusText)
         }
         content.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
@@ -159,30 +161,11 @@ class MainActivity : Activity(), SensorEventListener {
         grid.addView(secondRow)
         content.addView(grid)
 
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val reset = Button(this).apply {
             text = "SIFIRLA"
-            setOnClickListener {
-                calibrated = false
-                calibratedX = 0.0
-                calibratedY = 0.0
-                calculate()
-                statusText.text = "Kalibrasyon sıfırlandı."
-            }
+            setOnClickListener { resetResults() }
         }
-        val calibrate = Button(this).apply {
-            text = "KALİBRASYON"
-            setOnClickListener {
-                calibratedX = angleAcross
-                calibratedY = angleFrontBack
-                calibrated = true
-                statusText.text = "Referans alındı. Şimdi hesaplayabilirsiniz."
-                calculate()
-            }
-        }
-        controls.addView(reset, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(4) })
-        controls.addView(calibrate, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(4) })
-        content.addView(controls)
+        content.addView(reset, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(text("HASSAS ÖLÇÜM  •  AKILLI ÇÖZÜM", 12f, muted, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(18), 0, dp(6))
@@ -230,24 +213,47 @@ class MainActivity : Activity(), SensorEventListener {
         val y = event.values[1].toDouble()
         val z = event.values[2].toDouble()
         if (sqrt(x*x + y*y + z*z) < 0.1) return
-        angleAcross = Math.toDegrees(atan2(x, sqrt(y*y + z*z)))
-        angleFrontBack = Math.toDegrees(atan2(y, sqrt(x*x + z*z)))
-        val dx = angleAcross - if (calibrated) calibratedX else 0.0
-        val dy = angleFrontBack - if (calibrated) calibratedY else 0.0
-        angleText.text = String.format(Locale("tr", "TR"), "Eğim: %.2f°  •  En: %.2f°  •  Boy: %.2f°", sqrt(dx*dx + dy*dy), dx, dy)
+        val rawAcross = Math.toDegrees(atan2(x, sqrt(y*y + z*z)))
+        val rawFrontBack = Math.toDegrees(atan2(y, sqrt(x*x + z*z)))
+        if (!hasSensorSample) {
+            filteredX = rawAcross
+            filteredY = rawFrontBack
+            hasSensorSample = true
+        } else {
+            val alpha = 0.18
+            filteredX += alpha * (rawAcross - filteredX)
+            filteredY += alpha * (rawFrontBack - filteredY)
+        }
+        angleAcross = filteredX
+        angleFrontBack = filteredY
+        statusText.text = "Otomatik seviye referansı aktif • Hesaplamak için butona basın."    private fun calculate() {
+        if (!::widthInput.isInitialized || !hasSensorSample) {
+            if (::statusText.isInitialized) statusText.text = "Sensör verisi bekleniyor. Telefonu sabit tutun."
+            return
+        }
+        measuredAcross = filteredX
+        measuredFrontBack = filteredY
+        updateResults()
+        angleText.text = String.format(Locale("tr", "TR"), "Eğim: %.2f°  •  En: %.2f°  •  Boy: %.2f°",
+            sqrt(measuredAcross*measuredAcross + measuredFrontBack*measuredFrontBack), measuredAcross, measuredFrontBack)
+        statusText.text = "Ölçüm hesaplandı. Yeni konumda tekrar hesapla'ya basın."
     }
 
-    private fun readCm(edit: EditText, fallback: Double): Double =
-        edit.text.toString().trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 } ?: fallback
+    private fun resetResults() {
+        measuredAcross = 0.0
+        measuredFrontBack = 0.0
+        cornerValues = listOf(0.0, 0.0, 0.0, 0.0)
+        if (::resultViews.isInitialized) resultViews.forEach { it.text = "0,0 mm" }
+        if (::angleText.isInitialized) angleText.text = "Eğim: 0,00°"
+        if (::statusText.isInitialized) statusText.text = "Sonuçlar sıfırlandı. Yeni ölçüm için telefonu sabit tutup hesapla'ya basın."
+        if (::diagram.isInitialized) diagram.invalidate()
+    }
 
-    private fun calculate() {
-        if (!::widthInput.isInitialized) return
+    private fun updateResults() {
         val widthM = readCm(widthInput, 100.0) / 100.0
         val depthM = readCm(depthInput, 40.0) / 100.0
-        val dx = angleAcross - if (calibrated) calibratedX else 0.0
-        val dy = angleFrontBack - if (calibrated) calibratedY else 0.0
-        val sx = tan(Math.toRadians(dx))
-        val sy = tan(Math.toRadians(dy))
+        val sx = tan(Math.toRadians(measuredAcross))
+        val sy = tan(Math.toRadians(measuredFrontBack))
         val corners = listOf(
             sx * -widthM / 2.0 + sy * depthM / 2.0,
             sx * widthM / 2.0 + sy * depthM / 2.0,
@@ -256,74 +262,10 @@ class MainActivity : Activity(), SensorEventListener {
         ).map { it * 1000.0 }
         val highest = corners.maxOrNull() ?: 0.0
         cornerValues = corners.map { max(0.0, highest - it) }
-        if (::resultViews.isInitialized) {
-            resultViews.forEachIndexed { index, view ->
-                view.text = String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[index])
-            }
+        if (::resultViews.isInitialized) resultViews.forEachIndexed { index, view ->
+            view.text = String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[index])
         }
         if (::diagram.isInitialized) diagram.invalidate()
     }
 
-    private inner class PlanView : View(this@MainActivity) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            p.color = Color.rgb(7, 27, 54)
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(16).toFloat(), dp(16).toFloat(), p)
-            p.color = blue
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = dp(1).toFloat()
-            val left = w * .13f
-            val right = w * .87f
-            val top = h * .20f
-            val bottom = h * .79f
-            canvas.drawRoundRect(RectF(left, top, right, bottom), dp(12).toFloat(), dp(12).toFloat(), p)
-            p.style = Paint.Style.FILL
-            p.color = Color.rgb(36, 67, 102)
-            canvas.drawRoundRect(RectF(left + dp(5), top + dp(5), right - dp(5), bottom - dp(5)), dp(10).toFloat(), dp(10).toFloat(), p)
 
-            val labels = listOf("Sol Arka", "Sağ Arka", "Sol Ön", "Sağ Ön")
-            val points = listOf(left to top, right to top, left to bottom, right to bottom)
-            val colors = listOf(green, Color.rgb(255,190,25), blue, Color.rgb(190,90,255))
-            p.textSize = dp(12).toFloat()
-            p.typeface = Typeface.DEFAULT_BOLD
-            points.forEachIndexed { i, pt ->
-                p.color = colors[i]
-                canvas.drawCircle(pt.first, pt.second, dp(7).toFloat(), p)
-                p.color = white
-                p.textAlign = if (i % 2 == 0) Paint.Align.LEFT else Paint.Align.RIGHT
-                val x = if (i % 2 == 0) pt.first - dp(2) else pt.first + dp(2)
-                val y = if (i < 2) pt.second - dp(12) else pt.second + dp(24)
-                canvas.drawText(labels[i], x, y, p)
-                p.textSize = dp(11).toFloat()
-                canvas.drawText(String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[i]), x, y + dp(15), p)
-                p.textSize = dp(12).toFloat()
-            }
-            val phoneW = w * .25f
-            val phone = RectF(w/2 - phoneW/2, top - dp(10), w/2 + phoneW/2, top + dp(18))
-            p.color = Color.rgb(125, 157, 195)
-            canvas.drawRoundRect(phone, dp(7).toFloat(), dp(7).toFloat(), p)
-            p.color = navy
-            canvas.drawRoundRect(RectF(phone.left + dp(4), phone.top + dp(4), phone.right - dp(4), phone.bottom - dp(4)), dp(4).toFloat(), dp(4).toFloat(), p)
-            p.color = blue
-            p.strokeWidth = dp(2).toFloat()
-            p.style = Paint.Style.STROKE
-            canvas.drawLine(w/2, phone.bottom + dp(4), w/2, bottom - dp(4), p)
-            p.style = Paint.Style.FILL
-            p.color = white
-            p.textAlign = Paint.Align.CENTER
-            p.textSize = dp(11).toFloat()
-            canvas.drawText("TELEFON • ARKA ORTA", w/2, top - dp(23).toFloat(), p)
-            canvas.drawText("ÖN TARAF", w/2, h - dp(12).toFloat(), p)
-            p.color = muted
-            p.textSize = dp(10).toFloat()
-            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(widthInput, 100.0)), w/2, top + dp(39), p)
-            canvas.save()
-            canvas.rotate(90f, right + dp(18).toFloat(), (top + bottom)/2)
-            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(depthInput, 40.0)), right + dp(18).toFloat(), (top + bottom)/2, p)
-            canvas.restore()
-        }
-    }
-}
