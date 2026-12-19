@@ -6,8 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
+import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -65,7 +64,7 @@ class MainActivity : Activity(), SensorEventListener {
         widthInput = EditText(this).apply {
             hint = "Genişlik cm"
             setText("100")
-            inputType =  numberDecimal
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
         depthInput = EditText(this).apply {
             hint = "Derinlik cm"
