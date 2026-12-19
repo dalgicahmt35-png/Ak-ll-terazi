@@ -69,7 +69,7 @@ class MainActivity : Activity(), SensorEventListener {
         depthInput = EditText(this).apply {
             hint = "Derinlik cm"
             setText("40")
-            inputType =  numberDecimal
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
         dimensions.addView(widthInput, LinearLayout.LayoutParams(0, -2, 1f))
         dimensions.addView(depthInput, LinearLayout.LayoutParams(0, -2, 1f))
