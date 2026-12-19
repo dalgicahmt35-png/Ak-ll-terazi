@@ -40,6 +40,8 @@ class MainActivity : Activity(), SensorEventListener {
     private var filteredX = 0.0
     private var filteredY = 0.0
     private var hasSensorSample = false
+    private val sensorWindow = ArrayDeque<FloatArray>()
+    private val windowSize = 40
     private var measuredAcross = 0.0
     private var measuredFrontBack = 0.0
     private var cornerValues = listOf(0.0, 0.0, 0.0, 0.0)
@@ -57,7 +59,8 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         buildScreen()
         statusText.text = if (accelerometer == null) "İvmeölçer bulunamadı" else "● CİHAZ HAZIR  •  Telefonu arka kenarın ortasına yerleştirin"
     }
@@ -197,7 +200,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
-        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
 
     override fun onPause() {
@@ -208,38 +211,46 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
-        val x = event.values[0].toDouble()
-        val y = event.values[1].toDouble()
-        val z = event.values[2].toDouble()
-        if (sqrt(x*x + y*y + z*z) < 0.1) return
-        val rawAcross = Math.toDegrees(atan2(x, sqrt(y*y + z*z)))
-        val rawFrontBack = Math.toDegrees(atan2(y, sqrt(x*x + z*z)))
-        if (!hasSensorSample) {
-            filteredX = rawAcross
-            filteredY = rawFrontBack
-            hasSensorSample = true
-        } else {
-            val alpha = 0.18
-            filteredX += alpha * (rawAcross - filteredX)
-            filteredY += alpha * (rawFrontBack - filteredY)
-        }
-        angleAcross = filteredX
-        angleFrontBack = filteredY
-        statusText.text = "Otomatik seviye referansı aktif • Hesaplamak için butona basın."
+        if (event?.sensor?.type != accelerometer?.type) return
+        val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+        if (sqrt((x*x + y*y + z*z).toDouble()) < 1.0) return
+        sensorWindow.addLast(floatArrayOf(x, y, z))
+        while (sensorWindow.size > windowSize) sensorWindow.removeFirst()
+        hasSensorSample = sensorWindow.size >= windowSize
+        statusText.text = if (hasSensorSample)
+            "40 sensör örneği hazır • Telefonu sabit tutup hesaplayın."
+        else "Ölçüm hazırlanıyor: ${sensorWindow.size}/$windowSize örnek"
     }
 
     private fun calculate() {
-        if (!::widthInput.isInitialized || !hasSensorSample) {
-            if (::statusText.isInitialized) statusText.text = "Sensör verisi bekleniyor. Telefonu sabit tutun."
+        if (!::widthInput.isInitialized || sensorWindow.size < windowSize) {
+            if (::statusText.isInitialized) statusText.text = "Sensör verisi hazırlanıyor. Telefonu sabit tutun."
             return
         }
-        measuredAcross = filteredX
-        measuredFrontBack = filteredY
+        val samples = sensorWindow.toList()
+        val mx = samples.map { it[0].toDouble() }.average()
+        val my = samples.map { it[1].toDouble() }.average()
+        val mz = samples.map { it[2].toDouble() }.average()
+        fun deviation(axis: Int, mean: Double): Double =
+            sqrt(samples.map { (it[axis].toDouble() - mean) * (it[axis].toDouble() - mean) }.average())
+        val noise = max(deviation(0, mx), max(deviation(1, my), deviation(2, mz)))
+        if (noise > 0.18) {
+            statusText.text = String.format(Locale("tr", "TR"),
+                "Telefon sabit değil (%.2f). Sabitleyip tekrar deneyin.", noise)
+            return
+        }
+        measuredAcross = Math.toDegrees(atan2(mx, sqrt(my*my + mz*mz)))
+        measuredFrontBack = Math.toDegrees(atan2(my, sqrt(mx*mx + mz*mz)))
+        angleAcross = measuredAcross
+        angleFrontBack = measuredFrontBack
         updateResults()
-        angleText.text = String.format(Locale("tr", "TR"), "Eğim: %.2f°  •  En: %.2f°  •  Boy: %.2f°",
-            sqrt(measuredAcross*measuredAcross + measuredFrontBack*measuredFrontBack), measuredAcross, measuredFrontBack)
-        statusText.text = "Ölçüm hesaplandı. Yeni konumda tekrar hesapla'ya basın."
+        angleText.text = String.format(Locale("tr", "TR"),
+            "Eğim: %.2f°  •  En: %.2f°  •  Boy: %.2f°",
+            sqrt(measuredAcross*measuredAcross + measuredFrontBack*measuredFrontBack),
+            measuredAcross, measuredFrontBack)
+        statusText.text = String.format(Locale("tr", "TR"),
+            "Ölçüm tamamlandı • 40 örnek ortalaması • Gürültü %.2f", noise)
     }
 
     private fun resetResults() {
