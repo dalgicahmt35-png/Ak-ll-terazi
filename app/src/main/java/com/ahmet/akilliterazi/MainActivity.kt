@@ -1,15 +1,24 @@
 package com.ahmet.akilliterazi
 
 import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 import kotlin.math.atan2
@@ -20,103 +29,192 @@ import kotlin.math.tan
 class MainActivity : Activity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
-    private lateinit var status: TextView
+    private lateinit var statusText: TextView
     private lateinit var angleText: TextView
-    private lateinit var resultText: TextView
+    private lateinit var resultViews: List<TextView>
     private lateinit var widthInput: EditText
     private lateinit var depthInput: EditText
+    private lateinit var diagram: PlanView
     private var angleAcross = 0.0
     private var angleFrontBack = 0.0
     private var calibratedX = 0.0
     private var calibratedY = 0.0
     private var calibrated = false
+    private var cornerValues = listOf(0.0, 0.0, 0.0, 0.0)
+
+    private val navy = Color.rgb(5, 17, 38)
+    private val panel = Color.rgb(10, 39, 75)
+    private val blue = Color.rgb(30, 150, 255)
+    private val green = Color.rgb(22, 220, 112)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(170, 197, 225)
+
+    private fun thirty() = 39
+    private fun sixty() = 75
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         buildScreen()
-        status.text = if (accelerometer == null) {
-            "Bu telefonda ivmeölçer bulunamadı."
-        } else {
-            "Telefonu ölçülecek yüzeye, ekran yukarı bakacak şekilde yerleştirin."
+        statusText.text = if (accelerometer == null) "İvmeölçer bulunamadı" else "● CİHAZ HAZIR  •  Telefonu arka kenarın ortasına yerleştirin"
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun background(color: Int, stroke: Int = 0, radius: Int = 18): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != 0) setStroke(dp(1), stroke)
         }
+
+    private fun text(value: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = this@MainActivity.background(Color.rgb(9, 29, 57), blue, 18)
     }
 
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
-            setBackgroundColor(0xFFF4F6F8.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(18))
+            setBackgroundColor(navy)
         }
-        fun heading(text: String, size: Float = 20f) = TextView(this).apply {
-            this.text = text
-            textSize = size
-            setTextColor(0xFF17212B.toInt())
-            setPadding(0, 8, 0, 8)
+        val scroll = ScrollView(this).apply { setBackgroundColor(navy) }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(16))
         }
-        root.addView(heading("AKILLI TERAZİ 4N", 25f))
-        root.addView(heading("Dört ayak için teorik takoz hesabı", 16f))
-        status = heading("Sensör bekleniyor…", 14f)
-        root.addView(status)
+        header.addView(text("⚖  AKILLI TERAZİ 4N", 27f, white, true))
+        header.addView(text("Ölçüm ve dört köşe takoz analizi", 15f, muted))
+        content.addView(header)
 
         val dimensions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        widthInput = EditText(this).apply {
-            hint = "Genişlik cm"
-            setText("100")
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        }
-        depthInput = EditText(this).apply {
-            hint = "Derinlik cm"
-            setText("40")
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        }
-        dimensions.addView(widthInput, LinearLayout.LayoutParams(0, -2, 1f))
-        dimensions.addView(depthInput, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(dimensions)
+        widthInput = numberField("Genişlik cm", "100")
+        depthInput = numberField("Derinlik cm", "40")
+        dimensions.addView(widthInput, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(6) })
+        dimensions.addView(depthInput, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(6) })
+        content.addView(dimensions)
 
-        angleText = heading("Eğim: --", 16f)
-        root.addView(angleText)
+        val start = Button(this).apply {
+            text = "▶   ÖLÇÜMÜ HESAPLA"
+            textSize = 16f
+            setTextColor(white)
+            background = this@MainActivity.background(Color.rgb(0, 105, 220), blue, 16)
+            setOnClickListener { calculate() }
+        }
+        content.addView(start, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(10) })
 
-        val calibrateButton = Button(this).apply {
-            text = "SIFIRLA / KALİBRE ET"
+        val statusCard = card().apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(4, 65, 48))
+            addView(text("✓  CİHAZ HAZIR", 16f, green, true))
+            angleText = text("Eğim: 0,00°", 15f, white, true)
+            addView(angleText)
+            statusText = text("Telefonu arka kenarın ortasına yerleştirin.", 12f, muted)
+            addView(statusText)
+        }
+        content.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        content.addView(sectionTitle("ÜSTTEN GÖRÜNÜŞ"))
+        diagram = PlanView()
+        content.addView(diagram, LinearLayout.LayoutParams(-1, dp(270)))
+
+        content.addView(sectionTitle("DÖRT KÖŞE TAKOZ DEĞERLERİ"))
+        val names = listOf("SOL ARKA", "SAĞ ARKA", "SOL ÖN", "SAĞ ÖN")
+        val colors = listOf(green, Color.rgb(255, 190, 25), blue, Color.rgb(190, 90, 255))
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val firstRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val secondRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resultViews = names.indices.map { i ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = this@MainActivity.background(Color.rgb(11, 27, 50), colors[i], 14)
+                addView(text(names[i], 12f, muted, true).apply { gravity = Gravity.CENTER })
+            }
+            val value = text("0,0 mm", 22f, colors[i], true).apply { gravity = Gravity.CENTER }
+            tile.addView(value)
+            val row = if (i < 2) firstRow else secondRow
+            row.addView(tile, LinearLayout.LayoutParams(0, dp(82), 1f).apply {
+                if (i % 2 == 0) marginEnd = dp(5) else marginStart = dp(5)
+                bottomMargin = dp(8)
+            })
+            value
+        }
+        grid.addView(firstRow)
+        grid.addView(secondRow)
+        content.addView(grid)
+
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val reset = Button(this).apply {
+            text = "SIFIRLA"
+            setOnClickListener {
+                calibrated = false
+                calibratedX = 0.0
+                calibratedY = 0.0
+                calculate()
+                statusText.text = "Kalibrasyon sıfırlandı."
+            }
+        }
+        val calibrate = Button(this).apply {
+            text = "KALİBRASYON"
             setOnClickListener {
                 calibratedX = angleAcross
                 calibratedY = angleFrontBack
                 calibrated = true
-                status.text = "Kalibrasyon alındı. Bu konum referans kabul edildi."
+                statusText.text = "Referans alındı. Şimdi hesaplayabilirsiniz."
                 calculate()
             }
         }
-        root.addView(calibrateButton)
+        controls.addView(reset, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(4) })
+        controls.addView(calibrate, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(4) })
+        content.addView(controls)
+        content.addView(text("HASSAS ÖLÇÜM  •  AKILLI ÇÖZÜM", 12f, muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(6))
+        })
 
-        val calculateButton = Button(this).apply {
-            text = "TAKOZ HESAPLA"
-            setOnClickListener { calculate() }
-        }
-        root.addView(calculateButton)
-
-        resultText = heading("Ölçüm sonucu burada görünecek.", 17f)
-        root.addView(resultText)
-
-        root.addView(heading("Kullanım", 18f))
-        root.addView(heading(
-            "1. Telefonu yüzeye ekran yukarı bakacak şekilde koyun.\n" +
-            "2. Telefonun üst kenarını nesnenin arka yönüne hizalayın.\n" +
-            "3. Sıfırla/Kalibre Et düğmesine basın.\n" +
-            "4. Takoz Hesapla ile dört köşe farkını görün.\n\n" +
-            "Not: Sonuçlar düzlemsel yüzey varsayımıyla teorik hesaplamadır. " +
-            "Zemin, ayak teması, yüzey eğriliği ve burulma ayrıca kontrol edilmelidir.",
-            13f
-        ))
+        scroll.addView(content)
+        root.addView(scroll)
         setContentView(root)
+        calculate()
+    }
+
+    private fun numberField(label: String, value: String): EditText =
+        EditText(this).apply {
+            hint = label
+            setText(value)
+            textSize = 18f
+            setTextColor(white)
+            setHintTextColor(muted)
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            background = this@MainActivity.background(Color.rgb(8, 25, 48), blue, 14)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+
+    private fun sectionTitle(value: String): TextView = text(value, 17f, white, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dp(18), 0, dp(10))
     }
 
     override fun onResume() {
         super.onResume()
-        accelerometer?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
-        }
+        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
     override fun onPause() {
@@ -132,45 +230,100 @@ class MainActivity : Activity(), SensorEventListener {
         val y = event.values[1].toDouble()
         val z = event.values[2].toDouble()
         if (sqrt(x*x + y*y + z*z) < 0.1) return
-
-        // Device is expected to lie screen-up. Angles are relative to gravity.
         angleAcross = Math.toDegrees(atan2(x, sqrt(y*y + z*z)))
         angleFrontBack = Math.toDegrees(atan2(y, sqrt(x*x + z*z)))
         val dx = angleAcross - if (calibrated) calibratedX else 0.0
         val dy = angleFrontBack - if (calibrated) calibratedY else 0.0
-        angleText.text = String.format(
-            Locale("tr", "TR"),
-            "Anlık eğim — en: %.2f° | boy: %.2f°",
-            dx, dy
-        )
+        angleText.text = String.format(Locale("tr", "TR"), "Eğim: %.2f°  •  En: %.2f°  •  Boy: %.2f°", sqrt(dx*dx + dy*dy), dx, dy)
     }
 
     private fun readCm(edit: EditText, fallback: Double): Double =
-        edit.text.toString().trim().replace(',', '.').toDoubleOrNull()
-            ?.takeIf { it > 0.0 } ?: fallback
+        edit.text.toString().trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 } ?: fallback
 
     private fun calculate() {
+        if (!::widthInput.isInitialized) return
         val widthM = readCm(widthInput, 100.0) / 100.0
         val depthM = readCm(depthInput, 40.0) / 100.0
         val dx = angleAcross - if (calibrated) calibratedX else 0.0
         val dy = angleFrontBack - if (calibrated) calibratedY else 0.0
-        val slopeX = tan(Math.toRadians(dx))
-        val slopeY = tan(Math.toRadians(dy))
-
-        // Estimated surface height at each corner, in millimetres.
+        val sx = tan(Math.toRadians(dx))
+        val sy = tan(Math.toRadians(dy))
         val corners = listOf(
-            "Sol arka" to (slopeX * -widthM / 2.0 + slopeY * depthM / 2.0),
-            "Sağ arka" to (slopeX * widthM / 2.0 + slopeY * depthM / 2.0),
-            "Sol ön" to (slopeX * -widthM / 2.0 - slopeY * depthM / 2.0),
-            "Sağ ön" to (slopeX * widthM / 2.0 - slopeY * depthM / 2.0)
-        ).map { it.first to it.second * 1000.0 }
-
-        val highest = corners.maxOf { it.second }
-        val output = corners.joinToString("\n") { (name, height) ->
-            String.format(Locale("tr", "TR"), "%s: %.1f mm takoz", name, max(0.0, highest - height))
+            sx * -widthM / 2.0 + sy * depthM / 2.0,
+            sx * widthM / 2.0 + sy * depthM / 2.0,
+            sx * -widthM / 2.0 - sy * depthM / 2.0,
+            sx * widthM / 2.0 - sy * depthM / 2.0
+        ).map { it * 1000.0 }
+        val highest = corners.maxOrNull() ?: 0.0
+        cornerValues = corners.map { max(0.0, highest - it) }
+        if (::resultViews.isInitialized) {
+            resultViews.forEachIndexed { index, view ->
+                view.text = String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[index])
+            }
         }
-        resultText.text = "ÖNERİLEN TEORİK TAKOZLAR\n$output\n\n" +
-            "En yüksek köşeye göre hesaplanmıştır. İşaret yönünü ve telefon hizasını " +
-            "kontrollü bir referans ölçümüyle doğrulayın."
+        if (::diagram.isInitialized) diagram.invalidate()
+    }
+
+    private inner class PlanView : View(this@MainActivity) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            p.color = Color.rgb(7, 27, 54)
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(16).toFloat(), dp(16).toFloat(), p)
+            p.color = blue
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = dp(1).toFloat()
+            val left = w * .13f
+            val right = w * .87f
+            val top = h * .20f
+            val bottom = h * .79f
+            canvas.drawRoundRect(RectF(left, top, right, bottom), dp(12).toFloat(), dp(12).toFloat(), p)
+            p.style = Paint.Style.FILL
+            p.color = Color.rgb(36, 67, 102)
+            canvas.drawRoundRect(RectF(left + dp(5), top + dp(5), right - dp(5), bottom - dp(5)), dp(10).toFloat(), dp(10).toFloat(), p)
+
+            val labels = listOf("Sol Arka", "Sağ Arka", "Sol Ön", "Sağ Ön")
+            val points = listOf(left to top, right to top, left to bottom, right to bottom)
+            val colors = listOf(green, Color.rgb(255,190,25), blue, Color.rgb(190,90,255))
+            p.textSize = dp(12).toFloat()
+            p.typeface = Typeface.DEFAULT_BOLD
+            points.forEachIndexed { i, pt ->
+                p.color = colors[i]
+                canvas.drawCircle(pt.first, pt.second, dp(7).toFloat(), p)
+                p.color = white
+                p.textAlign = if (i % 2 == 0) Paint.Align.LEFT else Paint.Align.RIGHT
+                val x = if (i % 2 == 0) pt.first - dp(2) else pt.first + dp(2)
+                val y = if (i < 2) pt.second - dp(12) else pt.second + dp(24)
+                canvas.drawText(labels[i], x, y, p)
+                p.textSize = dp(11).toFloat()
+                canvas.drawText(String.format(Locale("tr", "TR"), "%.1f mm", cornerValues[i]), x, y + dp(15), p)
+                p.textSize = dp(12).toFloat()
+            }
+            val phoneW = w * .25f
+            val phone = RectF(w/2 - phoneW/2, top - dp(10), w/2 + phoneW/2, top + dp(18))
+            p.color = Color.rgb(125, 157, 195)
+            canvas.drawRoundRect(phone, dp(7).toFloat(), dp(7).toFloat(), p)
+            p.color = navy
+            canvas.drawRoundRect(RectF(phone.left + dp(4), phone.top + dp(4), phone.right - dp(4), phone.bottom - dp(4)), dp(4).toFloat(), dp(4).toFloat(), p)
+            p.color = blue
+            p.strokeWidth = dp(2).toFloat()
+            p.style = Paint.Style.STROKE
+            canvas.drawLine(w/2, phone.bottom + dp(4), w/2, bottom - dp(4), p)
+            p.style = Paint.Style.FILL
+            p.color = white
+            p.textAlign = Paint.Align.CENTER
+            p.textSize = dp(11).toFloat()
+            canvas.drawText("TELEFON • ARKA ORTA", w/2, top - dp(23).toFloat(), p)
+            canvas.drawText("ÖN TARAF", w/2, h - dp(12).toFloat(), p)
+            p.color = muted
+            p.textSize = dp(10).toFloat()
+            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(widthInput, 100.0)), w/2, top + dp(39), p)
+            canvas.save()
+            canvas.rotate(90f, right + dp(18).toFloat(), (top + bottom)/2)
+            canvas.drawText(String.format(Locale("tr", "TR"), "%.0f cm", readCm(depthInput, 40.0)), right + dp(18).toFloat(), (top + bottom)/2, p)
+            canvas.restore()
+        }
     }
 }
